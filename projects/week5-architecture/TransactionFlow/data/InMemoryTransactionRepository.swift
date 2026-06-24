@@ -14,6 +14,11 @@ final class InMemoryTransactionRepository: TransactionRepository {
         transactions
     }
     
+    func fetchAllAsync() async throws -> [Transaction] {
+        try await Task.sleep(for: .milliseconds(800))
+        return fetchAll()
+    }
+
     func save(_ transaction: Transaction) throws {
         try validate(transaction)
         transactions.append(transaction)

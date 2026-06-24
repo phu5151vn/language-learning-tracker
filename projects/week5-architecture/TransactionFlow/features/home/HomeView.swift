@@ -16,6 +16,57 @@ struct HomeView: View {
     @Environment(TransactionStore.self) private var store
 
     var body: some View {
+        Group {
+            switch store.loadState {
+            case .idle, .loading:
+                ProgressView("Đang tải...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .failed(let message):
+                ContentUnavailableView {
+                    Label("Không tải được", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("Thử lại") {
+                        Task { await store.loadAsync() }
+                    }
+                }
+            case .loaded:
+                homeContent
+            }
+        }
+        .navigationTitle("Giao dịch")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    onOpenFilter()
+                } label: {
+                    if store.isFilterActive {
+                        Badge(count: store.filterBadgeCount)
+                    } else {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    onAddTransaction()
+                } label: {
+                    Image(systemName: "plus")
+                }
+            }
+            #if DEBUG
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Onboarding") {
+                    onOpenOnboarding?()
+                }
+                .font(.caption)
+            }
+            #endif
+        }
+    }
+
+    private var homeContent: some View {
         List {
             if store.isEmpty {
                 ContentUnavailableView(
@@ -61,36 +112,6 @@ struct HomeView: View {
             guard store.isEmpty else { return }
             seedSampleTransactions()
             #endif
-        }
-        .navigationTitle("Giao dịch")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    onOpenFilter()
-                } label: {
-                    if store.isFilterActive {
-                        Badge(count: store.appliedFilter.totalFilter)
-                    } else {
-                        Image(systemName: "line.3.horizontal.decrease.circle")
-                    }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    onAddTransaction()
-                } label: {
-                    Image(systemName: "plus")
-                }
-            }
-            #if DEBUG
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Onboarding") {
-                    onOpenOnboarding?()
-                }
-                .font(.caption)
-            }
-            #endif
-
         }
     }
     
@@ -201,7 +222,7 @@ private struct HomePreviewShell: View {
 }
 
 #Preview("Empty") {
-    HomePreviewShell(store: TransactionStore(repository: InMemoryTransactionRepository()))
+    HomePreviewShell(store: .previewEmpty())
 }
 
 #Preview("Seeded Dark") {
@@ -210,6 +231,22 @@ private struct HomePreviewShell: View {
 }
 
 #Preview("Empty Dark") {
-    HomePreviewShell(store: TransactionStore(repository: InMemoryTransactionRepository()))
+    HomePreviewShell(store: .previewEmpty())
         .preferredColorScheme(.dark)
+}
+
+#Preview("Loading") {
+    HomePreviewShell(store: .previewLoading())
+}
+
+#Preview("Load failed") {
+    @Previewable var store = TransactionStore(repository: FailingTransactionRepository())
+
+    HomePreviewShell(
+        store: store
+    )
+    .task {
+        await store.loadAsync()
+    }
+
 }

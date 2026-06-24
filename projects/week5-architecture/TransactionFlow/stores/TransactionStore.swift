@@ -11,18 +11,35 @@ import Observation
 @Observable
 @MainActor
 final class TransactionStore {
-    private(set) var transactions: [Transaction] = []
+    private(set) var loadState: Loadable<[Transaction]> = .idle
+    
+    var transactions: [Transaction] {
+        loadState.value ?? []
+    }
+    
     private(set) var appliedFilter: TransactionFilter = .empty
     
     private let repository: TransactionRepository
     
     init(repository: TransactionRepository) {
         self.repository = repository
-        load()
     }
     
     func load() {
-        transactions = repository.fetchAll()
+        loadState = .loading
+        let items = repository.fetchAll()
+        loadState = .loaded(items)
+    }
+    
+    func loadAsync() async {
+        loadState = .loading
+        
+        do {
+            let items = try await repository.fetchAllAsync()
+            loadState = .loaded(items)
+        } catch {
+            loadState = .failed(error.localizedDescription)
+        }
     }
     
     func add(amount: Double, note: String?, category: TransactionCategory, createdAt: Date) throws {
@@ -47,29 +64,19 @@ final class TransactionStore {
     }
     
     var displayedTransactions: [Transaction] {
-        var result = transactions.sorted { $0.createdAt > $1.createdAt }
-
-        if let category = appliedFilter.category {
-            result = result.filter { $0.category == category }
-        }
-        if let from = appliedFilter.fromDate {
-            result = result.filter {
-                Calendar.current.startOfDay(for: $0.createdAt) >= Calendar.current.startOfDay(for: from)
-            }
-        }
-        if let to = appliedFilter.toDate {
-            result = result.filter {
-                Calendar.current.startOfDay(for: $0.createdAt) <= Calendar.current.startOfDay(for: to)
-            }
-        }
-        return result
+        TransactionFiltering.apply(appliedFilter, to: transactions)
     }
     
     var isEmpty: Bool {
         transactions.isEmpty
     }
+    
     var isFilterActive: Bool {
         appliedFilter.isActive
+    }
+    
+    var filterBadgeCount: Int {
+        appliedFilter.totalFilter
     }
 
     func applyFilter(_ filter: TransactionFilter) {
@@ -84,20 +91,37 @@ final class TransactionStore {
 
 extension TransactionStore {
     static func previewSeeded() -> TransactionStore {
-        let store = TransactionStore(repository: InMemoryTransactionRepository())
+        let repository = InMemoryTransactionRepository()
+        let store = TransactionStore(repository: repository)
         let samples: [(Double, String?, TransactionCategory, TimeInterval)] = [
             (850_000, "Đi chợ", .food, -41000),
             (2_500_000, "Chuyển tiền", .transport, -12000),
             (120_000, nil, .bill, -2000),
+            (450_000, "Mua sắm", .shopping, -1000),
         ]
         for sample in samples {
-            try? store.add(
+            let transaction = Transaction(
+                id: UUID().uuidString,
                 amount: sample.0,
                 note: sample.1,
                 category: sample.2,
                 createdAt: Date().addingTimeInterval(sample.3)
             )
+            try? repository.save(transaction)
         }
+        store.loadState = .loaded(repository.fetchAll())
+        return store
+    }
+
+    static func previewEmpty() -> TransactionStore {
+        let store = TransactionStore(repository: InMemoryTransactionRepository())
+        store.loadState = .loaded([])
+        return store
+    }
+
+    static func previewLoading() -> TransactionStore {
+        let store = TransactionStore(repository: InMemoryTransactionRepository())
+        store.loadState = .loading
         return store
     }
 }

@@ -13,7 +13,11 @@ struct TransactionFlowApp: App {
 
     var body: some Scene {
         WindowGroup {
-            AppRouterView().environment(store)
+            AppRouterView()
+                .environment(store)
+                .task {
+                    await store.loadAsync()
+                }
         }
     }
 }
